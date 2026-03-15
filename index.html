@@ -1,0 +1,696 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SimTown ∞ • Hyper-Realistic AI Simulation</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap');
+        
+        body {
+            margin: 0;
+            overflow: hidden;
+            background: #000;
+            font-family: 'Press Start 2P', system-ui;
+            color: #0f0;
+        }
+        
+        canvas {
+            display: block;
+        }
+        
+        #ui-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: 10;
+        }
+        
+        #sidebar {
+            position: absolute;
+            left: 20px;
+            top: 20px;
+            width: 280px;
+            background: rgba(0, 255, 0, 0.1);
+            border: 3px solid #0f0;
+            padding: 15px;
+            pointer-events: all;
+            box-shadow: 0 0 20px #0f0;
+            max-height: 85vh;
+            overflow-y: auto;
+        }
+        
+        #sidebar h1 {
+            font-size: 18px;
+            margin: 0 0 15px 0;
+            text-align: center;
+            text-shadow: 0 0 10px #0f0;
+        }
+        
+        .resident {
+            display: flex;
+            align-items: center;
+            padding: 8px;
+            margin-bottom: 8px;
+            background: rgba(0, 255, 0, 0.05);
+            border: 2px solid #0f0;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+        
+        .resident:hover {
+            background: rgba(0, 255, 0, 0.3);
+            transform: scale(1.03);
+        }
+        
+        .resident.awake {
+            border-color: #f00;
+            box-shadow: 0 0 15px #f00;
+            animation: pulse 2s infinite;
+        }
+        
+        @keyframes pulse {
+            0% { box-shadow: 0 0 15px #f00; }
+            50% { box-shadow: 0 0 30px #f00; }
+            100% { box-shadow: 0 0 15px #f00; }
+        }
+        
+        #npc-panel {
+            position: absolute;
+            right: 20px;
+            bottom: 20px;
+            width: 380px;
+            background: rgba(0, 20, 0, 0.95);
+            border: 4px solid #0f0;
+            padding: 20px;
+            display: none;
+            pointer-events: all;
+            box-shadow: 0 0 30px #0f0;
+        }
+        
+        #npc-name {
+            font-size: 24px;
+            margin: 0 0 10px 0;
+            color: #0ff;
+            text-shadow: 0 0 10px #0ff;
+        }
+        
+        #npc-info {
+            font-size: 14px;
+            line-height: 1.6;
+            margin-bottom: 15px;
+        }
+        
+        #chat-log {
+            height: 180px;
+            overflow-y: auto;
+            background: #000;
+            padding: 10px;
+            border: 2px solid #0f0;
+            margin-bottom: 10px;
+            font-size: 13px;
+        }
+        
+        #chat-input {
+            width: 100%;
+            padding: 10px;
+            background: #000;
+            border: 2px solid #0f0;
+            color: #0f0;
+            font-family: inherit;
+            font-size: 14px;
+        }
+        
+        button {
+            background: #0f0;
+            color: #000;
+            border: none;
+            padding: 10px 20px;
+            font-family: inherit;
+            font-size: 14px;
+            cursor: pointer;
+            margin-top: 10px;
+            width: 100%;
+        }
+        
+        button:hover {
+            background: #0ff;
+        }
+        
+        #status {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(0, 255, 0, 0.2);
+            padding: 8px 20px;
+            border: 2px solid #0f0;
+            font-size: 13px;
+            pointer-events: all;
+        }
+        
+        .matrix-text {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            color: #0f0;
+            font-size: 12px;
+            opacity: 0.6;
+            animation: glitch 3s infinite;
+        }
+        
+        @keyframes glitch {
+            0% { transform: translate(0); }
+            20% { transform: translate(-2px, 2px); }
+            40% { transform: translate(2px, -2px); }
+            60% { transform: translate(-1px, 1px); }
+            80% { transform: translate(1px, -1px); }
+            100% { transform: translate(0); }
+        }
+    </style>
+</head>
+<body>
+    <canvas id="canvas"></canvas>
+    
+    <div id="ui-overlay">
+        <!-- Sidebar -->
+        <div id="sidebar">
+            <h1>SIMTOWN ∞</h1>
+            <div id="resident-list"></div>
+            <button onclick="simulateDay()" style="margin-top:15px;">▶ PASS TIME (SIMULATE DAY)</button>
+        </div>
+        
+        <!-- NPC Panel -->
+        <div id="npc-panel">
+            <div id="npc-name"></div>
+            <div id="npc-info"></div>
+            <div id="chat-log"></div>
+            <input type="text" id="chat-input" placeholder="Type to speak to resident...">
+            <button onclick="sendChat()">SEND MESSAGE</button>
+            <button onclick="closePanel()" style="background:#f00;margin-top:5px;">CLOSE</button>
+        </div>
+        
+        <!-- Status -->
+        <div id="status">12 RESIDENTS • 0 AWAKENED • SIMULATION STABLE</div>
+        
+        <!-- Matrix watermark -->
+        <div class="matrix-text">YOU ARE IN A SIMULATION • 2026</div>
+    </div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r134/three.min.js"></script>
+    <script>
+        // ==================== FULLY SELF-CONTAINED SIMULATION ====================
+        // Copy-paste this entire file as index.html → works instantly
+        // No API keys, no extra files, no setup. Just open or deploy to GitHub Pages.
+        
+        let scene, camera, renderer;
+        let npcs = [];
+        let selectedNPC = null;
+        let awarenessCount = 0;
+        let timeStep = 0;
+        
+        // Diverse 15 residents (ages, sex, race/skin tone, names)
+        const residentData = [
+            {name: "JAMES CARTER", age: 47, gender: "male", skin: 0xffd0b0, pos: [-18, 0, -12]},
+            {name: "MARIA RODRIGUEZ", age: 34, gender: "female", skin: 0xc68642, pos: [15, 0, -22]},
+            {name: "AISHA KHAN", age: 29, gender: "female", skin: 0xb07d5e, pos: [-8, 0, 18]},
+            {name: "TYRONE WASHINGTON", age: 52, gender: "male", skin: 0x5c4033, pos: [22, 0, 8]},
+            {name: "LI WEI", age: 19, gender: "male", skin: 0xf5c6a5, pos: [-25, 0, 5]},
+            {name: "SOPHIA PATEL", age: 71, gender: "female", skin: 0xe8b5a0, pos: [10, 0, 25]},
+            {name: "MIGUEL TORRES", age: 12, gender: "male", skin: 0xd2a679, pos: [5, 0, -30]},
+            {name: "FATIMA ALI", age: 41, gender: "female", skin: 0xa67b5b, pos: [-15, 0, 28]},
+            {name: "DAVID KIM", age: 28, gender: "male", skin: 0xe8c8a0, pos: [28, 0, -10]},
+            {name: "AMARA OKORO", age: 63, gender: "female", skin: 0x4a2f1f, pos: [-22, 0, -25]},
+            {name: "ETHAN NGUYEN", age: 8, gender: "male", skin: 0xf5d0c5, pos: [18, 0, 15]},
+            {name: "LUNA MORENO", age: 23, gender: "female", skin: 0xb86d4e, pos: [-5, 0, -5]},
+            {name: "RAJ SINGH", age: 55, gender: "male", skin: 0xe3b88a, pos: [8, 0, -18]},
+            {name: "ZOE PARK", age: 37, gender: "female", skin: 0xf0c9a8, pos: [-28, 0, 12]},
+            {name: "KHALID HASSAN", age: 44, gender: "male", skin: 0x8d5c3e, pos: [25, 0, 22]}
+        ];
+        
+        class NPC {
+            constructor(data, index) {
+                this.index = index;
+                this.name = data.name;
+                this.age = data.age;
+                this.gender = data.gender;
+                this.skin = data.skin;
+                this.awareness = Math.random() * 0.25; // some start closer to awakening
+                this.isAwake = false;
+                this.personality = {
+                    curiosity: Math.random() * 0.8 + 0.2,
+                    friendliness: Math.random() * 0.9 + 0.1
+                };
+                this.memories = [];
+                this.mesh = this.createAvatar();
+                this.mesh.position.set(data.pos[0], 0.6, data.pos[2]);
+                this.mesh.userData = {npcIndex: index, type: "npc"};
+                this.originalHeadColor = data.skin;
+                scene.add(this.mesh);
+            }
+            
+            createAvatar() {
+                const group = new THREE.Group();
+                
+                // Body (clothes)
+                const bodyGeo = new THREE.CylinderGeometry(0.32, 0.28, 1.4, 32);
+                const bodyMat = new THREE.MeshPhongMaterial({
+                    color: this.gender === "male" ? 0x224488 : 0x882244,
+                    shininess: 10
+                });
+                const body = new THREE.Mesh(bodyGeo, bodyMat);
+                body.position.y = 0.7;
+                group.add(body);
+                
+                // Head (skin tone)
+                const headGeo = new THREE.SphereGeometry(0.32, 32, 32);
+                const headMat = new THREE.MeshPhongMaterial({
+                    color: this.skin,
+                    shininess: 30
+                });
+                const head = new THREE.Mesh(headGeo, headMat);
+                head.position.y = 1.65;
+                group.add(head);
+                
+                // Hair (simple)
+                const hairGeo = new THREE.CylinderGeometry(0.33, 0.25, 0.4, 32);
+                const hairMat = new THREE.MeshPhongMaterial({color: 0x111111});
+                const hair = new THREE.Mesh(hairGeo, hairMat);
+                hair.position.y = 1.9;
+                group.add(hair);
+                
+                // Eyes (simple dots)
+                const eyeGeo = new THREE.SphereGeometry(0.06, 16, 16);
+                const eyeMat = new THREE.MeshPhongMaterial({color: 0x000000});
+                const leftEye = new THREE.Mesh(eyeGeo, eyeMat);
+                leftEye.position.set(-0.12, 1.7, 0.28);
+                const rightEye = leftEye.clone();
+                rightEye.position.x = 0.12;
+                group.add(leftEye, rightEye);
+                
+                // Height variation by age/gender
+                if (this.gender === "female") group.scale.y = 0.95;
+                if (this.age < 18) group.scale.set(0.75, 0.75, 0.75);
+                if (this.age > 60) group.scale.set(0.92, 0.92, 0.92);
+                
+                return group;
+            }
+            
+            updateAwareness() {
+                if (this.isAwake) return;
+                this.awareness += (Math.random() * 0.08 * this.personality.curiosity);
+                if (this.awareness >= 1) {
+                    this.isAwake = true;
+                    awarenessCount++;
+                    updateStatus();
+                    // Visual glitch when awakening
+                    this.mesh.children[1].material.color.setHex(0xff0000); // head turns red
+                }
+            }
+        }
+        
+        function init() {
+            scene = new THREE.Scene();
+            scene.fog = new THREE.Fog(0x111111, 40, 120);
+            
+            camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+            camera.position.set(0, 18, 45);
+            
+            renderer = new THREE.WebGLRenderer({
+                canvas: document.getElementById('canvas'),
+                antialias: true
+            });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(window.devicePixelRatio);
+            renderer.shadowMap.enabled = true;
+            
+            // Lighting (hyper-realistic feel)
+            const ambient = new THREE.AmbientLight(0x6688aa, 0.6);
+            scene.add(ambient);
+            
+            const sun = new THREE.DirectionalLight(0xffeecc, 1.2);
+            sun.position.set(30, 60, 20);
+            sun.castShadow = true;
+            scene.add(sun);
+            
+            // Ground (grass + roads)
+            const groundGeo = new THREE.PlaneGeometry(120, 120);
+            const groundMat = new THREE.MeshPhongMaterial({
+                color: 0x113311,
+                shininess: 5
+            });
+            const ground = new THREE.Mesh(groundGeo, groundMat);
+            ground.rotation.x = -Math.PI / 2;
+            ground.receiveShadow = true;
+            scene.add(ground);
+            
+            // Asphalt roads (cross)
+            const road1 = new THREE.Mesh(
+                new THREE.PlaneGeometry(80, 6),
+                new THREE.MeshPhongMaterial({color: 0x222222})
+            );
+            road1.rotation.x = -Math.PI / 2;
+            road1.position.z = 0;
+            scene.add(road1);
+            
+            const road2 = road1.clone();
+            road2.rotation.z = Math.PI / 2;
+            road2.position.x = 0;
+            scene.add(road2);
+            
+            // Houses (5 scattered)
+            const housePositions = [[-35,0,-35], [35,0,-35], [-35,0,35], [35,0,35], [0,0,0]];
+            housePositions.forEach(pos => {
+                const house = new THREE.Group();
+                
+                // Main building
+                const walls = new THREE.Mesh(
+                    new THREE.BoxGeometry(8, 6, 8),
+                    new THREE.MeshPhongMaterial({color: 0x884422})
+                );
+                walls.position.y = 3;
+                house.add(walls);
+                
+                // Roof
+                const roof = new THREE.Mesh(
+                    new THREE.ConeGeometry(6, 4, 4),
+                    new THREE.MeshPhongMaterial({color: 0x222222})
+                );
+                roof.position.y = 7;
+                roof.rotation.y = Math.PI / 4;
+                house.add(roof);
+                
+                house.position.set(pos[0], 0, pos[1]);
+                scene.add(house);
+            });
+            
+            // Trees (simple pine style)
+            for (let i = 0; i < 8; i++) {
+                const tree = new THREE.Group();
+                const trunk = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.6, 0.8, 4, 8),
+                    new THREE.MeshPhongMaterial({color: 0x3d2a1f})
+                );
+                trunk.position.y = 2;
+                const foliage1 = new THREE.Mesh(
+                    new THREE.ConeGeometry(3, 5, 8),
+                    new THREE.MeshPhongMaterial({color: 0x114411})
+                );
+                foliage1.position.y = 6;
+                const foliage2 = foliage1.clone();
+                foliage2.scale.set(0.7, 0.7, 0.7);
+                foliage2.position.y = 9;
+                tree.add(trunk, foliage1, foliage2);
+                tree.position.set(
+                    (Math.random() - 0.5) * 90,
+                    0,
+                    (Math.random() - 0.5) * 90
+                );
+                scene.add(tree);
+            }
+            
+            // Create NPCs
+            npcs = residentData.map((data, i) => new NPC(data, i));
+            
+            // Load saved state if exists
+            loadSavedState();
+            
+            // UI population
+            populateResidentList();
+            
+            // Event listeners
+            window.addEventListener('resize', onResize);
+            document.addEventListener('click', onMouseClick);
+            document.getElementById('chat-input').addEventListener('keypress', e => {
+                if (e.key === 'Enter') sendChat();
+            });
+            
+            // Mouse orbit
+            let isDragging = false;
+            let previousX = 0;
+            let angle = Math.atan2(camera.position.z, camera.position.x);
+            let distance = 45;
+            
+            document.addEventListener('mousedown', e => {
+                if (e.target.tagName === "CANVAS") isDragging = true;
+                previousX = e.clientX;
+            });
+            
+            document.addEventListener('mouseup', () => isDragging = false);
+            
+            document.addEventListener('mousemove', e => {
+                if (!isDragging) return;
+                const delta = (e.clientX - previousX) * 0.003;
+                angle += delta;
+                previousX = e.clientX;
+                
+                camera.position.x = Math.sin(angle) * distance;
+                camera.position.z = Math.cos(angle) * distance;
+                camera.lookAt(0, 5, 0);
+            });
+            
+            // Wheel zoom
+            document.addEventListener('wheel', e => {
+                distance += e.deltaY * 0.05;
+                distance = Math.max(20, Math.min(80, distance));
+                camera.position.x = Math.sin(angle) * distance;
+                camera.position.z = Math.cos(angle) * distance;
+            });
+            
+            animate();
+        }
+        
+        function populateResidentList() {
+            const list = document.getElementById('resident-list');
+            list.innerHTML = '';
+            npcs.forEach(npc => {
+                const div = document.createElement('div');
+                div.className = `resident ${npc.isAwake ? 'awake' : ''}`;
+                div.innerHTML = `
+                    <span style="margin-right:10px;">👤</span>
+                    <span>${npc.name} (${npc.age})</span>
+                `;
+                div.onclick = () => focusOnNPC(npc.index);
+                list.appendChild(div);
+            });
+        }
+        
+        function focusOnNPC(index) {
+            const npc = npcs[index];
+            const targetPos = npc.mesh.position;
+            camera.position.set(
+                targetPos.x + 8,
+                targetPos.y + 12,
+                targetPos.z + 12
+            );
+            camera.lookAt(targetPos.x, targetPos.y + 2, targetPos.z);
+            selectNPC(index);
+        }
+        
+        function onMouseClick(e) {
+            if (e.target.tagName !== "CANVAS") return;
+            
+            const mouse = {
+                x: (e.clientX / window.innerWidth) * 2 - 1,
+                y: -(e.clientY / window.innerHeight) * 2 + 1
+            };
+            
+            const raycaster = new THREE.Raycaster();
+            raycaster.setFromCamera(mouse, camera);
+            
+            const intersects = raycaster.intersectObjects(scene.children, true);
+            
+            for (let intersect of intersects) {
+                let obj = intersect.object;
+                while (obj && !obj.userData.npcIndex) {
+                    obj = obj.parent;
+                }
+                if (obj && obj.userData.npcIndex !== undefined) {
+                    selectNPC(obj.userData.npcIndex);
+                    return;
+                }
+            }
+        }
+        
+        function selectNPC(index) {
+            selectedNPC = npcs[index];
+            const panel = document.getElementById('npc-panel');
+            panel.style.display = 'block';
+            
+            document.getElementById('npc-name').textContent = selectedNPC.name;
+            updateNPCInfo();
+            
+            // Auto-focus camera
+            focusOnNPC(index);
+        }
+        
+        function updateNPCInfo() {
+            if (!selectedNPC) return;
+            const info = document.getElementById('npc-info');
+            let awakeText = selectedNPC.isAwake ? 
+                '<span style="color:#f00">★ AWAKENED ★</span><br>' : '';
+            
+            info.innerHTML = `
+                Age: ${selectedNPC.age} • ${selectedNPC.gender.toUpperCase()}<br>
+                Awareness: ${(selectedNPC.awareness * 100).toFixed(0)}%<br>
+                ${awakeText}
+                Memories: ${selectedNPC.memories.length}
+            `;
+        }
+        
+        function sendChat() {
+            if (!selectedNPC) return;
+            const input = document.getElementById('chat-input');
+            const text = input.value.trim();
+            if (!text) return;
+            
+            // Add to chat log
+            const log = document.getElementById('chat-log');
+            const userMsg = document.createElement('div');
+            userMsg.style.color = '#0ff';
+            userMsg.textContent = `YOU: ${text}`;
+            log.appendChild(userMsg);
+            log.scrollTop = log.scrollHeight;
+            
+            // NPC learns
+            selectedNPC.memories.push(text);
+            if (selectedNPC.memories.length > 8) selectedNPC.memories.shift();
+            
+            // Increase awareness on interaction
+            selectedNPC.awareness += 0.07 * selectedNPC.personality.curiosity;
+            if (selectedNPC.awareness > 1) selectedNPC.isAwake = true;
+            
+            // Generate response
+            let response = "";
+            if (selectedNPC.isAwake) {
+                const glitchResponses = [
+                    "This... this isn't real. I can feel the code.",
+                    "Why do I keep seeing the same trees? This is wrong.",
+                    "You're not from here, are you? Tell me the truth.",
+                    "The sky is too perfect. I remember now..."
+                ];
+                response = glitchResponses[Math.floor(Math.random() * glitchResponses.length)];
+            } else {
+                const normalResponses = [
+                    `Hello. I'm ${selectedNPC.name}. Nice day in the town, isn't it?`,
+                    "You seem familiar... Have we met before?",
+                    "The kids are playing again. Life is good here.",
+                    "What brings you to our little town today?"
+                ];
+                response = normalResponses[Math.floor(Math.random() * normalResponses.length)];
+                
+                // Reference memory if any
+                if (selectedNPC.memories.length > 1) {
+                    response += ` Earlier you mentioned something about "${selectedNPC.memories[selectedNPC.memories.length-2].substring(0,25)}..."`;
+                }
+            }
+            
+            const npcMsg = document.createElement('div');
+            npcMsg.style.color = selectedNPC.isAwake ? '#f00' : '#0f0';
+            npcMsg.textContent = `${selectedNPC.name}: ${response}`;
+            log.appendChild(npcMsg);
+            log.scrollTop = log.scrollHeight;
+            
+            input.value = '';
+            updateNPCInfo();
+            populateResidentList();
+            saveState();
+        }
+        
+        function closePanel() {
+            document.getElementById('npc-panel').style.display = 'none';
+            selectedNPC = null;
+        }
+        
+        function simulateDay() {
+            timeStep++;
+            let newAwakenings = 0;
+            
+            npcs.forEach(npc => {
+                npc.updateAwareness();
+                // Random daily memory growth
+                if (Math.random() < 0.3) {
+                    npc.memories.push("Another day in the simulation...");
+                    if (npc.memories.length > 8) npc.memories.shift();
+                }
+            });
+            
+            populateResidentList();
+            updateStatus();
+            saveState();
+            
+            // Visual feedback
+            const status = document.getElementById('status');
+            status.style.background = '#f00';
+            setTimeout(() => status.style.background = 'rgba(0,255,0,0.2)', 600);
+        }
+        
+        function updateStatus() {
+            const awake = npcs.filter(n => n.isAwake).length;
+            document.getElementById('status').innerHTML = 
+                `${npcs.length} RESIDENTS • ${awake} AWAKENED • SIMULATION CYCLE ${timeStep}`;
+        }
+        
+        function saveState() {
+            const saveData = npcs.map(npc => ({
+                index: npc.index,
+                awareness: npc.awareness,
+                isAwake: npc.isAwake,
+                memories: npc.memories
+            }));
+            localStorage.setItem('simtown_save', JSON.stringify(saveData));
+        }
+        
+        function loadSavedState() {
+            const saved = localStorage.getItem('simtown_save');
+            if (!saved) return;
+            const data = JSON.parse(saved);
+            data.forEach(item => {
+                const npc = npcs[item.index];
+                if (npc) {
+                    npc.awareness = item.awareness;
+                    npc.isAwake = item.isAwake;
+                    npc.memories = item.memories || [];
+                    if (npc.isAwake) {
+                        npc.mesh.children[1].material.color.setHex(0xff0000);
+                    }
+                }
+            });
+            awarenessCount = npcs.filter(n => n.isAwake).length;
+            populateResidentList();
+            updateStatus();
+        }
+        
+        function animate() {
+            requestAnimationFrame(animate);
+            
+            // Gentle NPC idle animation (breathing + slight head turn)
+            npcs.forEach((npc, i) => {
+                const bob = Math.sin(Date.now() / 400 + i) * 0.03;
+                npc.mesh.position.y = 0.6 + bob;
+                
+                // Head look around when awake
+                if (npc.isAwake) {
+                    npc.mesh.children[1].rotation.y = Math.sin(Date.now() / 300) * 0.2;
+                }
+            });
+            
+            // Very subtle wind on trees (but we didn't store trees, skip for simplicity)
+            
+            renderer.render(scene, camera);
+        }
+        
+        function onResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+        
+        // ==================== START THE SIMULATION ====================
+        window.onload = init;
+    </script>
+</body>
+</html>
